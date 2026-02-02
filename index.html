@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>专业辩论赛计时系统</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --card-bg: #1a1a1a;
+            --pro-color: #e74c3c; /* 正方红 */
+            --con-color: #3498db; /* 反方蓝 */
+            --text-main: #ffffff;
+            --text-dim: #888;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* 顶部信息栏 */
+        .header {
+            padding: 20px;
+            text-align: center;
+            background: linear-gradient(to bottom, #222, #050505);
+            border-bottom: 2px solid #333;
+        }
+
+        .event-name { font-size: 24px; color: #f1c40f; margin-bottom: 10px; outline: none; }
+        .topic-container { display: flex; justify-content: space-around; align-items: center; }
+        .side-info { width: 40%; }
+        .team-name { font-size: 28px; font-weight: bold; margin-bottom: 5px; outline: none; }
+        .side-pro { color: var(--pro-color); }
+        .side-con { color: var(--con-color); }
+        .topic-text { font-size: 16px; color: var(--text-dim); outline: none; font-style: italic; }
+
+        /* 主计时区 */
+        .main-timer {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        #current-stage { font-size: 32px; color: #bbb; margin-bottom: 20px; }
+        
+        /* 倒计时数字 */
+        .timer-number {
+            font-family: 'Courier New', monospace;
+            font-size: 12rem;
+            font-weight: bold;
+            text-shadow: 0 0 20px rgba(255,255,255,0.1);
+        }
+
+        /* 双人对等计时区 */
+        .dual-timer {
+            display: none; /* 默认隐藏，特定环节显示 */
+            justify-content: space-around;
+            width: 100%;
+            gap: 50px;
+        }
+        .timer-box {
+            text-align: center;
+            padding: 30px;
+            border-radius: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 3px solid transparent;
+        }
+        .timer-box.active { border-color: #fff; background: #222; box-shadow: 0 0 30px rgba(255,255,255,0.2); }
+        .dual-val { font-size: 8rem; font-family: monospace; font-weight: bold; }
+
+        /* 控制栏 */
+        .controls {
+            padding: 30px;
+            background: #111;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 18px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.95); }
+        .btn-next { background: #27ae60; color: white; }
+        .btn-prev { background: #7f8c8d; color: white; }
+        .btn-pause { background: #f39c12; color: white; }
+        .btn-start { background: #e74c3c; color: white; }
+
+        .warning { color: #ff4757 !important; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.7; } }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="event-name" contenteditable="true">点击输入赛事名称（例如：第一届校辩论赛决赛）</div>
+        <div class="topic-container">
+            <div class="side-info">
+                <div class="team-name side-pro" contenteditable="true">正方队伍名称</div>
+                <div class="topic-text" contenteditable="true">正方辩题：人工智能利大于弊</div>
+            </div>
+            <div style="font-size: 40px; font-style: italic; color: #555;">VS</div>
+            <div class="side-info">
+                <div class="team-name side-con" contenteditable="true">反方队伍名称</div>
+                <div class="topic-text" contenteditable="true">反方辩题：人工智能弊大于利</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-timer">
+        <div id="current-stage">加载中...</div>
+        
+        <div id="single-display" class="timer-number">03:00</div>
+
+        <div id="dual-display" class="dual-timer">
+            <div id="box-pro" class="timer-box" onclick="switchSide('pro')">
+                <div style="color: var(--pro-color); font-size: 24px;">正方</div>
+                <div id="val-pro" class="dual-val">01:30</div>
+            </div>
+            <div id="box-con" class="timer-box" onclick="switchSide('con')">
+                <div style="color: var(--con-color); font-size: 24px;">反方</div>
+                <div id="val-con" class="dual-val">01:30</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-prev" onclick="changeStage(-1)">上一个环节</button>
+        <button id="main-btn" class="btn-start" onclick="toggleTimer()">开始计时</button>
+        <button class="btn-next" onclick="changeStage(1)">下一个环节</button>
+    </div>
+
+    <script>
+        // 环节配置：type 0为无计时，1为单人计时，2为双人计时
+        const stages = [
+            { name: "开场阶段", type: 0 },
+            { name: "介绍双方", type: 0 },
+            { name: "正方一辩·开篇陈词", type: 1, time: 180 },
+            { name: "反方二辩·质询·正方一辩", type: 1, time: 90 },
+            { name: "反方一辩·开篇陈词", type: 1, time: 180 },
+            { name: "正方二辩·质询·反方一辩", type: 1, time: 90 },
+            { name: "反方二辩·质询小结", type: 1, time: 120 },
+            { name: "正方二辩·质询小结", type: 1, time: 120 },
+            { name: "对辩阶段", type: 2, time: 90 },
+            { name: "正方三辩·盘问·反方", type: 1, time: 90 },
+            { name: "反方三辩·盘问·正方", type: 1, time: 90 },
+            { name: "正方三辩·质询小结", type: 1, time: 120 },
+            { name: "反方三辩·质询小结", type: 1, time: 120 },
+            { name: "自由辩论", type: 2, time: 180 },
+            { name: "反方四辩·总结陈词", type: 1, time: 180 },
+            { name: "正方四辩·总结陈词", type: 1, time: 180 }
+        ];
+
+        let currentIdx = 0;
+        let timeLeft = 0;
+        let proTimeLeft = 0;
+        let conTimeLeft = 0;
+        let timerId = null;
+        let activeSide = null; // 'pro' or 'con'
+
+        function formatTime(s) {
+            const m = Math.floor(s / 60);
+            const sec = s % 60;
+            return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
+        }
+
+        function updateUI() {
+            const stage = stages[currentIdx];
+            document.getElementById('current-stage').textContent = `环节 ${currentIdx + 1}: ${stage.name}`;
+            
+            if (stage.type === 0) {
+                document.getElementById('single-display').textContent = "--:--";
+                document.getElementById('single-display').style.display = "block";
+                document.getElementById('dual-display').style.display = "none";
+            } else if (stage.type === 1) {
+                document.getElementById('single-display').textContent = formatTime(timeLeft);
+                document.getElementById('single-display').style.display = "block";
+                document.getElementById('dual-display').style.display = "none";
+                if (timeLeft <= 30) document.getElementById('single-display').classList.add('warning');
+                else document.getElementById('single-display').classList.remove('warning');
+            } else if (stage.type === 2) {
+                document.getElementById('single-display').style.display = "none";
+                document.getElementById('dual-display').style.display = "flex";
+                document.getElementById('val-pro').textContent = formatTime(proTimeLeft);
+                document.getElementById('val-con').textContent = formatTime(conTimeLeft);
+                
+                document.getElementById('box-pro').className = 'timer-box' + (activeSide === 'pro' ? ' active' : '');
+                document.getElementById('box-con').className = 'timer-box' + (activeSide === 'con' ? ' active' : '');
+            }
+        }
+
+        function toggleTimer() {
+            if (timerId) {
+                clearInterval(timerId);
+                timerId = null;
+                document.getElementById('main-btn').textContent = "继续计时";
+                document.getElementById('main-btn').className = "btn-start";
+            } else {
+                const stage = stages[currentIdx];
+                if (stage.type === 0) return;
+                
+                document.getElementById('main-btn').textContent = "暂停";
+                document.getElementById('main-btn').className = "btn-pause";
+                
+                timerId = setInterval(() => {
+                    if (stage.type === 1) {
+                        if (timeLeft > 0) { timeLeft--; updateUI(); }
+                        else { stopAll(); alert("本环节时间到！"); }
+                    } else {
+                        if (activeSide === 'pro') {
+                            if (proTimeLeft > 0) { proTimeLeft--; updateUI(); }
+                            else { activeSide = 'con'; updateUI(); }
+                        } else if (activeSide === 'con') {
+                            if (conTimeLeft > 0) { conTimeLeft--; updateUI(); }
+                            else { activeSide = 'pro'; updateUI(); }
+                        }
+                    }
+                }, 1000);
+            }
+        }
+
+        function switchSide(side) {
+            activeSide = side;
+            if (!timerId) toggleTimer();
+            updateUI();
+        }
+
+        function stopAll() {
+            clearInterval(timerId);
+            timerId = null;
+            document.getElementById('main-btn').textContent = "开始计时";
+        }
+
+        function changeStage(dir) {
+            stopAll();
+            currentIdx += dir;
+            if (currentIdx < 0) currentIdx = 0;
+            if (currentIdx >= stages.length) currentIdx = stages.length - 1;
+            
+            const stage = stages[currentIdx];
+            if (stage.type === 1) timeLeft = stage.time;
+            if (stage.type === 2) {
+                proTimeLeft = stage.time;
+                conTimeLeft = stage.time;
+                activeSide = null;
+            }
+            updateUI();
+        }
+
+        // 初始化
+        changeStage(0);
+    </script>
+</body>
+</html>
